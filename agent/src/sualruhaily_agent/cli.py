@@ -257,12 +257,14 @@ def alerts(base: str, token: str, transport: httpx.BaseTransport | None, now: da
                 api.heartbeat(False, f"send command exited {code}; {decision.open} open", "alerts")
                 return 1
             state_path.parent.mkdir(parents=True, exist_ok=True)
-            state_path.write_text(json.dumps(decision.state, ensure_ascii=False))
+            tmp = state_path.with_suffix(".part")
+            tmp.write_text(json.dumps(decision.state, ensure_ascii=False))
+            tmp.replace(state_path)
             summary = f"{decision.open} open" + (f", sent {decision.new} new" if decision.text else "")
             api.heartbeat(True, summary, "alerts")
             log.info("alerts: %s", summary)
             return 0
-        except (ApiError, OSError, subprocess.SubprocessError) as e:
+        except (ApiError, OSError, subprocess.SubprocessError, KeyError, ValueError) as e:
             log.error("alerts stopped: %s", e)
             try:
                 api.heartbeat(False, f"failed: {type(e).__name__}", "alerts")

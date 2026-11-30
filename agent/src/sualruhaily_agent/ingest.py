@@ -324,7 +324,7 @@ def attention_reports(messages: list[Message], actions: list[Action], failed: di
             out[action.ref] = report(action.ref, "failed", reason.removeprefix("failed:"))
         elif reason not in INTENDED_AUDIO_SKIPS and not reason.startswith("duplicate-of:"):
             m = by_ref.get(action.ref)
-            if m and m.file.lower().endswith(AUDIO_EXTENSIONS):
+            if m and (m.audio or m.file.lower().endswith(AUDIO_EXTENSIONS)):
                 out[action.ref] = report(action.ref, "audio", reason)
     return sorted(out.values(), key=lambda r: int(r["ref"].removeprefix("tg:")))
 

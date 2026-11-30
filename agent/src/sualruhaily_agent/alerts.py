@@ -8,6 +8,8 @@ DIGEST_HOUR = 8
 STALE = timedelta(hours=2)
 LOCK_BUSY = 75
 HEALTH_KEY = "health:ingest"
+PER_COURSE = 8
+MAX_CHARS = 3500
 
 
 @dataclass
@@ -45,7 +47,12 @@ def _grouped(items: list[dict]) -> list[str]:
     groups: dict[str, list[str]] = {}
     for item in items:
         groups.setdefault(item.get("courseTitle") or "No course", []).append(describe(item))
-    return [line for course, lines in groups.items() for line in [course + ":", *(f"• {x}" for x in lines)]]
+    out = []
+    for course, lines in groups.items():
+        out += [course + ":", *(f"• {x}" for x in lines[:PER_COURSE])]
+        if len(lines) > PER_COURSE:
+            out.append(f"• … and {len(lines) - PER_COURSE} more")
+    return out
 
 
 def decide(items: list[dict], beats: dict, state: dict, now: datetime, admin_url: str) -> Decision:
@@ -67,8 +74,10 @@ def decide(items: list[dict], beats: dict, state: dict, now: datetime, admin_url
     title = f"Open ({len(items)}, {len(new)} new):" if digest_due else f"New ({len(new)}):"
     health = [f"• {i['detail']}" for i in shown if i["kind"] == "health"]
     parts = ["سليمان الرحيلي مباشر — needs attention", "", title, *health, *_grouped([i for i in shown if i["kind"] != "health"])]
-    parts += ["", admin_url]
-    return Decision("\n".join(parts), next_state, len(new), len(items))
+    body = "\n".join(parts)
+    if len(body) > MAX_CHARS:
+        body = body[: MAX_CHARS - 40].rsplit("\n", 1)[0] + "\n… (cut, see /admin)"
+    return Decision(f"{body}\n\n{admin_url}", next_state, len(new), len(items))
 
 
 def send(command: str, text: str) -> int:

@@ -14,7 +14,7 @@ import type {
   ReportedKind,
 } from '@sualruhaily/shared';
 import { lessonLabel } from '@sualruhaily/shared';
-import { blank, gapKey, gaps, missingDays, missingKey } from './attention';
+import { blank, gapKey, gaps, missingDays, missingKey, recordedDays } from './attention';
 import { hijriToMedinaDate, medinaDate, normalizeHijri, weekday } from './time';
 
 export interface CourseRow {
@@ -572,18 +572,22 @@ export async function attentionItems(db: D1Database, now: Date): Promise<Attenti
   const liveDays = new Set(lives.map((r) => `${r.course_id}:${r.day}`));
   const { results: rows } = await db.prepare('SELECT * FROM attention').all<Row>();
   const dismissed = new Set(rows.filter((r) => r.dismissed_at !== null).map((r) => r.key as string));
-  const refs = new Set(lessons.map((l) => l.source_ref as string | null).filter((r) => r !== null));
+  const { results: excRefs } = await db.prepare('SELECT source_ref FROM exceptions WHERE source_ref IS NOT NULL').all<Row>();
+  const refs = new Set([...lessons.map((l) => l.source_ref), ...excRefs.map((r) => r.source_ref)].filter((r) => r !== null) as string[]);
 
   const items: AttentionItem[] = [];
   for (const course of courses) {
     const mine = lessons.filter((l) => l.course_id === course.id);
-    const recorded = new Set(
-      mine
-        .filter((l) => l.recording_url !== null)
-        .map((l) => hijriToMedinaDate(l.hijri_date as string))
-        .filter((d) => d !== null),
+    const days = mine.map((l) => hijriToMedinaDate(l.hijri_date as string)).filter((d) => d !== null).sort();
+    const recorded = recordedDays(
+      course,
+      exceptions,
+      mine.filter((l) => l.recording_url !== null).map((l) => hijriToMedinaDate(l.hijri_date as string)).filter((d) => d !== null),
     );
-    for (const date of missingDays(course, exceptions, recorded, since, today, grace.get(course.id) ?? 7)) {
+    // A course is watched from its first lesson on, so a new course does not list every day since attention_since.
+    const start = days.length && days[0] > since ? days[0] : since;
+    const watched = days.length ? missingDays(course, exceptions, recorded, start, today, grace.get(course.id) ?? 7) : [];
+    for (const date of watched) {
       const key = missingKey(course.id, date);
       if (dismissed.has(key)) continue;
       items.push(

@@ -110,3 +110,19 @@ def test_alerts_without_a_command_turns_the_heartbeat_red(monkeypatch, tmp_path)
     seen = []
     assert cli.main(["alerts"], transport=server(seen)) == 1
     assert beats_sent(seen) == [{"ok": False, "summary": "ALERT_COMMAND is not set"}]
+
+
+def test_a_flood_of_items_stays_within_one_telegram_message():
+    gaps = [{**MISSING, "key": f"gap:kabair::{n}", "kind": "gap", "courseTitle": f"دورة {n % 30}", "section": "", "number": n,
+             "detail": "x" * 80} for n in range(1, 600)]
+    text = decide(gaps, CALM_NIGHT, {}, NIGHT, ADMIN).text
+    assert len(text) <= 4096
+    assert text.endswith(ADMIN)
+    assert "… and" in text
+
+
+def test_a_malformed_heartbeat_reports_the_failure(monkeypatch, tmp_path):
+    setup(monkeypatch, tmp_path, 0)
+    seen = []
+    assert cli.main(["alerts"], transport=server(seen, beats={"ingest": {"ok": True}})) == 1
+    assert beats_sent(seen) == [{"ok": False, "summary": "failed: KeyError"}]

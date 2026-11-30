@@ -51,6 +51,7 @@ class Message:
     date: int
     file: str
     text: str
+    audio: bool = False
 
 
 @dataclass(frozen=True)

@@ -548,3 +548,9 @@ def test_an_auth_failure_on_the_attention_report_stops_the_run(tmp_path):
     api.attention_status = 401
     with pytest.raises(ApiError):
         run_ingest(api, FakeTelegram(messages(1111)), FakeSite(), tmp_path / "ingest" / "state.json", notify=False)
+
+
+def test_attention_reports_a_voice_note_without_a_file_name():
+    voice = Message(1250, 1794737704, "", "", True)
+    actions = plan([parse_message(voice)], IngestIndex(lessons=[], exception_refs=[]))
+    assert [(r["ref"], r["kind"]) for r in attention_reports([voice], actions, {})] == [("tg:1250", "audio")]

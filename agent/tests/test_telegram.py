@@ -10,8 +10,8 @@ from sualruhaily_agent.captions import Message
 from sualruhaily_agent.telegram import CHAT, Telegram, TelegramBusy, TelegramError, settings, to_message
 
 
-def tg_message(id, text="", name=None, ext=None, media=True, date=1794737704):
-    file = SimpleNamespace(name=name, ext=ext) if media else None
+def tg_message(id, text="", name=None, ext=None, media=True, date=1794737704, mime=None):
+    file = SimpleNamespace(name=name, ext=ext, mime_type=mime) if media else None
     return SimpleNamespace(
         id=id, message=text, file=file, media=object() if media else None,
         date=datetime.fromtimestamp(date, timezone.utc),
@@ -51,6 +51,11 @@ class FakeClient:
 
     def disconnect(self):
         self.connected = False
+
+
+def test_to_message_marks_audio_by_its_type_even_without_a_name():
+    assert to_message(tg_message(1200, "", name=None, ext=".ogg", mime="audio/ogg")) == Message(1200, 1794737704, "", "", True)
+    assert to_message(tg_message(1201, "", name="a.pdf", mime="application/pdf")).audio is False
 
 
 def test_to_message_keeps_the_shape_the_parser_reads():

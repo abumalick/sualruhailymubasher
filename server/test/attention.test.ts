@@ -61,6 +61,9 @@ const lesson = (course: string, n: number, hijri: string, ref: string | null, se
 beforeEach(async () => {
   for (const t of ['lessons', 'exceptions', 'attention', 'broadcasts']) await env.DB.exec(`DELETE FROM ${t}`);
   await env.DB.prepare(`INSERT INTO exceptions (course_id, kind, date_from, date_to, note) VALUES (NULL, 'pause', '2026-11-21', '2026-12-31', '')`).run();
+  // The last lessons before the window, as in production: a course is watched from its first lesson on.
+  await lesson('dalil-talib', 2, '04-06-1448', 'tg:1113', 'كتاب الشهادات');
+  await lesson('targhib', 13, '24-05-1448', 'tg:1087', 'كتاب الصدقات');
 });
 
 describe('GET /api/admin/attention', () => {
@@ -133,5 +136,27 @@ describe('heartbeats', () => {
     expect((await call('PUT', '/api/admin/heartbeat/other', { ok: true, summary: '' })).status).toBe(404);
     const beats = (await (await call('GET', '/api/admin/heartbeats')).json()) as Record<string, unknown>;
     expect(beats.alerts).toEqual({ at: NOW.toISOString(), ok: false, summary: 'tg-send exited 1' });
+  });
+});
+
+describe('attention edge cases', () => {
+  it('lets a lesson whose caption date is a typo cover the nearest held day', async () => {
+    // 1448/6/10 is Friday 2026-11-20 (held); 1448/6/11 is Saturday 2026-11-21, paused, so it falls on no held day.
+    await lesson('dalil-talib', 4, '11-06-1448', 'tg:2001', 'كتاب الشهادات');
+    const keys = (await list()).map((i) => i.key);
+    expect(keys).not.toContain('missing:dalil-talib:2026-11-20');
+    expect(keys).toContain('missing:dalil-talib:2026-11-19');
+  });
+
+  it('does not watch a course before its first lesson', async () => {
+    await env.DB.exec('DELETE FROM exceptions');
+    expect((await list()).map((i) => i.key).filter((k) => k.startsWith('missing:kitab-tawhid'))).toEqual([]);
+    expect((await list()).map((i) => i.key)).toContain('missing:dalil-talib:2026-11-21');
+  });
+
+  it('clears a reported cancellation once its exception exists', async () => {
+    await call('PUT', '/api/admin/attention', { reports: [{ ref: 'tg:971', kind: 'failed', courseId: null, detail: 'http-500' }] });
+    await env.DB.prepare(`INSERT INTO exceptions (course_id, kind, date_from, note, source_ref) VALUES ('dalil-talib', 'cancel', '2026-10-10', '', 'tg:971')`).run();
+    expect((await list()).map((i) => i.key)).not.toContain('tg:971');
   });
 });
