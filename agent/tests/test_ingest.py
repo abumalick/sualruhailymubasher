@@ -7,7 +7,7 @@ import pytest
 
 from sualruhaily_agent.api import ApiError, IndexedLesson, IngestIndex
 from sualruhaily_agent.captions import Message, SiteLesson, Skip, TelegramLesson, parse_message
-from sualruhaily_agent.ingest import Cancel, Moved, Upload, plan, run_ingest
+from sualruhaily_agent.ingest import Cancel, Moved, Upload, attention_reports, plan, run_ingest
 
 FIXTURES = Path(__file__).parent / "fixtures"
 MESSAGES = {
@@ -30,6 +30,8 @@ class FakeApi:
         self.record_exceptions = record_exceptions
         self.fail, self.status, self.course_ids = set(fail), status, list(course_ids)
         self.upload_status = upload_status
+        self.attention_status = None
+        self.reports = []
         self.uploads, self.posts, self.cancellations, self.heartbeats = [], [], [], []
 
     def ingest_index(self):
@@ -60,6 +62,11 @@ class FakeApi:
 
     def heartbeat(self, ok, summary):
         self.heartbeats.append((ok, summary))
+
+    def report_attention(self, reports):
+        if self.attention_status:
+            raise ApiError("PUT attention failed", self.attention_status)
+        self.reports.append(reports)
 
 
 class FakeTelegram:
@@ -494,3 +501,56 @@ def test_cancellation_seen_in_the_index_is_remembered(tmp_path):
     seed_state(tmp_path, {"last_id": 1000})
     run(FakeApi(exception_refs=["tg:971"]), FakeTelegram(messages(971)), tmp_path)
     assert state(tmp_path)["cancelled"] == ["tg:971"]
+
+
+def test_attention_reports_unhandled_audio_but_not_deliberate_skips():
+    unclear = replace(MESSAGES[1111], text="مقطع صوتي")
+    msgs = [MESSAGES[1033], MESSAGES[1097], unclear]
+    actions = plan([parse_message(m) for m in msgs], IngestIndex(lessons=[], exception_refs=[]))
+    assert [a.reason for a in actions] == ["kabair-audio", "lecture-audio", "unrecognised"]
+    reports = attention_reports(msgs, actions, {})
+    assert reports == [{
+        "ref": "tg:1111", "kind": "audio", "courseId": None,
+        "detail": "unrecognised · 07قوله_باب_الدعاوى_والبينات_02_06_1448.mp3 · مقطع صوتي",
+    }]
+
+
+def test_attention_reports_failures_from_the_state_and_conflicts():
+    actions = [Skip("tg:1001", "identity-conflict:tg:990"), Skip("tg:1002", "duplicate-of:tg:990"), Skip("tg:1003", "failed:too-large")]
+    reports = attention_reports([], actions, {"tg:900": "retries:http-500", "tg:1003": "too-large"})
+    assert [(r["ref"], r["kind"], r["detail"]) for r in reports] == [
+        ("tg:900", "failed", "retries:http-500"),
+        ("tg:1001", "conflict", "identity-conflict:tg:990"),
+        ("tg:1003", "failed", "too-large"),
+    ]
+
+
+def test_run_reports_attention_every_tick(tmp_path):
+    api = FakeApi()
+    unclear = replace(MESSAGES[1111], text="مقطع صوتي")
+    run_ingest(api, FakeTelegram([unclear]), FakeSite(), tmp_path / "ingest" / "state.json", notify=False)
+    assert [r["ref"] for r in api.reports[0]] == ["tg:1111"]
+    run_ingest(api, FakeTelegram([unclear]), FakeSite(), tmp_path / "ingest" / "state.json", notify=False)
+    assert len(api.reports) == 2
+
+
+def test_a_failed_attention_report_turns_the_heartbeat_red(tmp_path):
+    api = FakeApi()
+    api.attention_status = 500
+    summary = run_ingest(api, FakeTelegram(messages(1111)), FakeSite(), tmp_path / "ingest" / "state.json", notify=False)
+    assert not summary.ok
+    assert api.heartbeats[-1][0] is False
+    assert "attention report failed" in api.heartbeats[-1][1]
+
+
+def test_an_auth_failure_on_the_attention_report_stops_the_run(tmp_path):
+    api = FakeApi()
+    api.attention_status = 401
+    with pytest.raises(ApiError):
+        run_ingest(api, FakeTelegram(messages(1111)), FakeSite(), tmp_path / "ingest" / "state.json", notify=False)
+
+
+def test_attention_reports_a_voice_note_without_a_file_name():
+    voice = Message(1250, 1794737704, "", "", True)
+    actions = plan([parse_message(voice)], IngestIndex(lessons=[], exception_refs=[]))
+    assert [(r["ref"], r["kind"]) for r in attention_reports([voice], actions, {})] == [("tg:1250", "audio")]

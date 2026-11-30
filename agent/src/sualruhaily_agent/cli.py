@@ -3,7 +3,9 @@ import hashlib
 import json
 import logging
 import os
+import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
@@ -15,6 +17,7 @@ from .locate import (
     MIN_CONFIDENCE, NEXT_MATCH, WINDOW_SIZE, ClaudeUnavailable, LocateResult, Page, accept,
     build_prompt, candidate_pages, find_page, locate, match_score, page_position,
 )
+from . import alerts as alerting
 from .ingest import describe, run_ingest
 from .lock import DEFAULT_LOCK, run_lock
 from .paths import cache_root
@@ -219,6 +222,59 @@ def ingest(args: argparse.Namespace, base: str, token: str, transport: httpx.Bas
     return 0
 
 
+def _read_json(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def alerts(base: str, token: str, transport: httpx.BaseTransport | None, now: datetime | None = None) -> int:
+    root = cache_root()
+    command = os.environ.get("ALERT_COMMAND", "")
+    with run_lock(root / "alerts.lock") as acquired:
+        if not acquired:
+            log.info("another alerts run holds the lock, exiting")
+            return 0
+        api = Api(base, token, httpx.Client(transport=transport, timeout=30))
+        try:
+            if not command:
+                api.heartbeat(False, "ALERT_COMMAND is not set", "alerts")
+                log.error("ALERT_COMMAND must be set (see ~/.config/sualruhailymubasher/agent.env)")
+                return 1
+            state_path = root / "alerts" / "state.json"
+            decision = alerting.decide(
+                api.attention(), api.heartbeats(), _read_json(state_path), now or datetime.now(timezone.utc), f"{base.rstrip('/')}/admin",
+            )
+            code = alerting.send(command, decision.text) if decision.text else 0
+            if code == alerting.LOCK_BUSY:
+                log.info("the send command's lock is busy, retrying next tick")
+                api.heartbeat(True, f"{decision.open} open, sending deferred (lock busy)", "alerts")
+                return 0
+            if code != 0:
+                log.error("the send command exited %d", code)
+                api.heartbeat(False, f"send command exited {code}; {decision.open} open", "alerts")
+                return 1
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = state_path.with_suffix(".part")
+            tmp.write_text(json.dumps(decision.state, ensure_ascii=False))
+            tmp.replace(state_path)
+            summary = f"{decision.open} open" + (f", sent {decision.new} new" if decision.text else "")
+            api.heartbeat(True, summary, "alerts")
+            log.info("alerts: %s", summary)
+            return 0
+        except (ApiError, OSError, subprocess.SubprocessError, KeyError, ValueError) as e:
+            log.error("alerts stopped: %s", e)
+            try:
+                api.heartbeat(False, f"failed: {type(e).__name__}", "alerts")
+            except ApiError:
+                log.exception("could not report the failure in the heartbeat")
+            return 1
+        finally:
+            api.close()
+
+
 def telegram_login() -> int:
     try:
         _, _, session = settings()
@@ -249,6 +305,7 @@ def main(argv: list[str] | None = None, transport: httpx.BaseTransport | None = 
     ing.add_argument("--no-notify", action="store_true", help="never push the lessons this run posts")
     ing.add_argument("--dry-run", action="store_true", help="print the planned actions and write nothing")
     ing.add_argument("--retry-failed", action="store_true", help="retry the posts that failed permanently before")
+    sub.add_parser("alerts", help="send the new items needing attention through ALERT_COMMAND")
     sub.add_parser("telegram-login", help="log the ingest's own Telegram session in (asks for the login code)")
     index = sub.add_parser("index-book", help="build the per-page text index of a book PDF")
     index.add_argument("url")
@@ -298,7 +355,7 @@ def main(argv: list[str] | None = None, transport: httpx.BaseTransport | None = 
             return 1
         log.info("result: %s accepted=%s", found.model_dump_json(), accept(found, candidates))
         return 0
-    if args.command not in ("run", "ingest"):
+    if args.command not in ("run", "ingest", "alerts"):
         parser.print_help()
         return 2
     base, token = os.environ.get("API_BASE"), os.environ.get("ADMIN_TOKEN")
@@ -307,6 +364,8 @@ def main(argv: list[str] | None = None, transport: httpx.BaseTransport | None = 
         return 1
     if args.command == "ingest":
         return ingest(args, base, token, transport)
+    if args.command == "alerts":
+        return alerts(base, token, transport)
     lock_path = Path(os.environ.get("SUALRUHAILY_AGENT_LOCK", DEFAULT_LOCK))
     with run_lock(lock_path) as acquired:
         if not acquired:

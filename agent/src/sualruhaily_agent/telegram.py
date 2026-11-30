@@ -45,7 +45,8 @@ def client_factory(environ: Mapping[str, str] = os.environ) -> Callable[[], Any]
 
 def to_message(m) -> Message:
     name = (m.file.name if m.file else None) or ""
-    return Message(m.id, int(m.date.timestamp()), name, m.message or "")
+    audio = bool(m.file and (m.file.mime_type or "").startswith("audio/"))
+    return Message(m.id, int(m.date.timestamp()), name, m.message or "", audio)
 
 
 class Telegram:

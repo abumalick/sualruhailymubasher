@@ -8,9 +8,14 @@ import type {
   LessonPatch,
   PendingTranscription,
   Slot,
+  AttentionItem,
+  AttentionKind,
+  AttentionReport,
+  ReportedKind,
 } from '@sualruhaily/shared';
 import { lessonLabel } from '@sualruhaily/shared';
-import { hijriToMedinaDate, normalizeHijri, weekday } from './time';
+import { blank, gapKey, gaps, missingDays, missingKey, recordedDays } from './attention';
+import { hijriToMedinaDate, medinaDate, normalizeHijri, weekday } from './time';
 
 export interface CourseRow {
   id: string;
@@ -546,4 +551,98 @@ export async function pendingTranscriptions(db: D1Database): Promise<PendingTran
     startPage: (r.start_page as number | null) ?? null,
     pdfIndex: (r.pdf_index as number | null) ?? null,
   }));
+}
+
+const REPORTED_KINDS: ReportedKind[] = ['audio', 'failed', 'conflict'];
+
+export async function attentionItems(db: D1Database, now: Date): Promise<AttentionItem[]> {
+  const today = medinaDate(now);
+  const since = (await getSetting(db, 'attention_since')) ?? today;
+  const courses = await listCourses(db, { activeOnly: true });
+  const titles = new Map((await listCourses(db)).map((c) => [c.id, c.title]));
+  const exceptions = await listExceptions(db, since);
+  const { results: lessons } = await db
+    .prepare('SELECT course_id, section, section_number, hijri_date, recording_url, source_ref FROM lessons')
+    .all<Row>();
+  const { results: graces } = await db.prepare('SELECT id, recording_grace_days FROM courses').all<Row>();
+  const grace = new Map(graces.map((r) => [r.id as string, r.recording_grace_days as number]));
+  const { results: lives } = await db
+    .prepare(`SELECT DISTINCT course_id, date(started_at, '+3 hours') AS day FROM broadcasts WHERE course_id IS NOT NULL`)
+    .all<Row>();
+  const liveDays = new Set(lives.map((r) => `${r.course_id}:${r.day}`));
+  const { results: rows } = await db.prepare('SELECT * FROM attention').all<Row>();
+  const dismissed = new Set(rows.filter((r) => r.dismissed_at !== null).map((r) => r.key as string));
+  const { results: excRefs } = await db.prepare('SELECT source_ref FROM exceptions WHERE source_ref IS NOT NULL').all<Row>();
+  const refs = new Set([...lessons.map((l) => l.source_ref), ...excRefs.map((r) => r.source_ref)].filter((r) => r !== null) as string[]);
+
+  const items: AttentionItem[] = [];
+  for (const course of courses) {
+    const mine = lessons.filter((l) => l.course_id === course.id);
+    const days = mine.map((l) => hijriToMedinaDate(l.hijri_date as string)).filter((d) => d !== null).sort();
+    const recorded = recordedDays(
+      course,
+      exceptions,
+      mine.filter((l) => l.recording_url !== null).map((l) => hijriToMedinaDate(l.hijri_date as string)).filter((d) => d !== null),
+    );
+    // A course is watched from its first lesson on, so a new course does not list every day since attention_since.
+    const start = days.length && days[0] > since ? days[0] : since;
+    const watched = days.length ? missingDays(course, exceptions, recorded, start, today, grace.get(course.id) ?? 7) : [];
+    for (const date of watched) {
+      const key = missingKey(course.id, date);
+      if (dismissed.has(key)) continue;
+      items.push(
+        blank({ key, kind: 'missing', since: date, courseId: course.id, courseTitle: course.title, date, liveSeen: liveDays.has(`${course.id}:${date}`) }),
+      );
+    }
+    const sections = new Map<string, number[]>();
+    for (const l of mine) {
+      if (l.section_number === null) continue;
+      const list = sections.get(l.section as string) ?? [];
+      list.push(l.section_number as number);
+      sections.set(l.section as string, list);
+    }
+    for (const [section, numbers] of sections) {
+      for (const n of gaps(numbers)) {
+        const key = gapKey(course.id, section, n);
+        if (dismissed.has(key)) continue;
+        items.push(blank({ key, kind: 'gap', since: today, courseId: course.id, courseTitle: course.title, section, number: n }));
+      }
+    }
+  }
+  for (const r of rows) {
+    const kind = r.kind as ReportedKind;
+    if (!REPORTED_KINDS.includes(kind) || r.dismissed_at !== null || refs.has(r.key as string)) continue;
+    const courseId = (r.course_id as string | null) ?? null;
+    items.push(
+      blank({
+        key: r.key as string, kind, since: r.first_seen as string, ref: r.key as string, detail: r.detail as string,
+        courseId, courseTitle: courseId ? (titles.get(courseId) ?? null) : null,
+      }),
+    );
+  }
+  return items;
+}
+
+export async function reportAttention(db: D1Database, reports: AttentionReport[], now: Date): Promise<void> {
+  if (reports.length === 0) return;
+  await db.batch(
+    reports.map((r) =>
+      db
+        .prepare(
+          `INSERT INTO attention (key, kind, course_id, detail, first_seen) VALUES (?1, ?2, ?3, ?4, ?5)
+           ON CONFLICT(key) DO UPDATE SET kind = ?2, course_id = ?3, detail = ?4`,
+        )
+        .bind(r.ref, r.kind, r.courseId, r.detail, now.toISOString()),
+    ),
+  );
+}
+
+export async function dismissAttention(db: D1Database, key: string, kind: AttentionKind, now: Date): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO attention (key, kind, first_seen, dismissed_at) VALUES (?1, ?2, ?3, ?3)
+       ON CONFLICT(key) DO UPDATE SET dismissed_at = ?3`,
+    )
+    .bind(key, kind, now.toISOString())
+    .run();
 }

@@ -1,0 +1,9 @@
+[Unit]
+Description=Send what needs attention in the Sulayman al-Ruhayli lessons every 20 minutes, between ingest runs
+
+[Timer]
+OnCalendar=*:10/20
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -65,6 +65,25 @@ systemctl --user enable --now sualruhaily-ingest.timer
 journalctl --user -t sualruhaily-ingest -n 50
 ```
 
+Each ingest run also reports the posts that need a person (`PUT /api/admin/attention`): permanent failures,
+number clashes, and audio posts that became neither a lesson, a repost nor a deliberate skip. The server adds the
+lesson days with no recording after the course's grace period and gaps in the numbering; /admin lists them all.
+
+## Alerts
+
+`sualruhaily-agent alerts` reads that list and sends the new items, grouped by course, through `ALERT_COMMAND`
+(the message on stdin), plus one digest a day from 08:00 Medina while anything is open, and a message when the
+ingest heartbeat turns red. An item counts as sent only once the command exits 0; exit 75 (lock busy) is retried
+next tick. Its result is the `alerts` heartbeat in /admin. State: `alerts/state.json` in the cache.
+
+```sh
+ALERT_COMMAND="/path/to/tg-send text -"   # in agent.env
+cp systemd/sualruhaily-alerts.service systemd/sualruhaily-alerts.timer ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now sualruhaily-alerts.timer
+journalctl --user -t sualruhaily-alerts -n 50
+```
+
 A course whose book must not be linked from the app (no public PDF) can still be located: list its local
 PDF files in `agent.env`, one course per `;`, volumes in order separated by `,`:
 

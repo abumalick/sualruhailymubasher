@@ -1,4 +1,4 @@
-import { courseTopic, updatePolicyProblem, LIVE_OTHER_TOPIC, NOTICE_TAG, type CourseInput, type ExceptionInput, type IngestIndex, type LessonInput, type LessonPatch, type LessonUpsertResult, type SlotCancellationInput, type SlotCancellationResult } from '@sualruhaily/shared';
+import { courseTopic, updatePolicyProblem, LIVE_OTHER_TOPIC, NOTICE_TAG, type CourseInput, type ExceptionInput, type IngestIndex, type LessonInput, type LessonPatch, type LessonUpsertResult, type AttentionReport, type SlotCancellationInput, type SlotCancellationResult } from '@sualruhaily/shared';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import type { Fcm } from '../fcm';
@@ -7,6 +7,9 @@ import { MEDIA_MAX_BYTES, MEDIA_TYPES, mediaKeyProblem } from '../media';
 import { sendRecordingPush, shouldPushRecording } from '../jobs/recording-push';
 import {
   addCancellations,
+  attentionItems,
+  dismissAttention,
+  reportAttention,
   addException,
   getSetting,
   ingestIndex,
@@ -252,16 +255,54 @@ adminRoutes.put('/api/admin/media/lessons/:courseId/:file', async (c) => {
   return c.json({ url: `${c.env.MEDIA_BASE}/${key}` });
 });
 
-adminRoutes.put('/api/admin/heartbeat/ingest', async (c) => {
+const HEARTBEATS = ['ingest', 'alerts'] as const;
+
+adminRoutes.put('/api/admin/heartbeat/:name', async (c) => {
+  const name = c.req.param('name');
   const b = await readJson(c);
+  if (!(HEARTBEATS as readonly string[]).includes(name)) return c.json({ error: 'not found' }, 404);
   if (!isObject(b) || typeof b.ok !== 'boolean' || !isString(b.summary)) return bad(c);
-  await setSetting(c.env.DB, 'heartbeat_ingest', JSON.stringify({ at: (c.get('now') ?? new Date()).toISOString(), ok: b.ok, summary: b.summary }));
+  await setSetting(c.env.DB, `heartbeat_${name}`, JSON.stringify({ at: (c.get('now') ?? new Date()).toISOString(), ok: b.ok, summary: b.summary }));
   return c.body(null, 204);
 });
 
 adminRoutes.get('/api/admin/heartbeats', async (c) => {
-  const raw = await getSetting(c.env.DB, 'heartbeat_ingest');
-  return c.json({ ingest: raw ? JSON.parse(raw) : null });
+  const beats: Record<string, unknown> = {};
+  for (const name of HEARTBEATS) {
+    const raw = await getSetting(c.env.DB, `heartbeat_${name}`);
+    beats[name] = raw ? JSON.parse(raw) : null;
+  }
+  return c.json(beats);
+});
+
+const REF = /^tg:\d+$/;
+const REPORTED = ['audio', 'failed', 'conflict'];
+
+const parseReport = (v: unknown): AttentionReport | null =>
+  isObject(v) && isString(v.ref) && REF.test(v.ref) && isString(v.kind) && REPORTED.includes(v.kind) &&
+  (v.courseId === null || isString(v.courseId)) && isString(v.detail)
+    ? { ref: v.ref, kind: v.kind as AttentionReport['kind'], courseId: v.courseId as string | null, detail: v.detail.slice(0, 500) }
+    : null;
+
+adminRoutes.get('/api/admin/attention', async (c) => c.json(await attentionItems(c.env.DB, c.get('now') ?? new Date())));
+
+adminRoutes.put('/api/admin/attention', async (c) => {
+  const b = await readJson(c);
+  if (!isObject(b) || !Array.isArray(b.reports) || b.reports.length > 500) return bad(c);
+  const reports = b.reports.map(parseReport);
+  if (reports.some((r) => r === null)) return bad(c);
+  await reportAttention(c.env.DB, reports as AttentionReport[], c.get('now') ?? new Date());
+  return c.body(null, 204);
+});
+
+adminRoutes.post('/api/admin/attention/dismiss', async (c) => {
+  const b = await readJson(c);
+  if (!isObject(b) || !isString(b.key)) return bad(c);
+  const now = c.get('now') ?? new Date();
+  const item = (await attentionItems(c.env.DB, now)).find((i) => i.key === b.key);
+  if (!item) return c.json({ error: 'not found' }, 404);
+  await dismissAttention(c.env.DB, item.key, item.kind, now);
+  return c.body(null, 204);
 });
 
 adminRoutes.delete('/api/admin/exceptions/:id', async (c) => {

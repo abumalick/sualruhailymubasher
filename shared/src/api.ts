@@ -59,3 +59,19 @@ export interface IngestIndex {
   exceptionRefs: string[];
 }
 export interface LessonUpsertResult { number: number; created: boolean; dateFlag: boolean; pushed: boolean; }
+export type AttentionKind = 'missing' | 'gap' | 'audio' | 'failed' | 'conflict';
+export type ReportedKind = Extract<AttentionKind, 'audio' | 'failed' | 'conflict'>;
+export interface AttentionItem {
+  key: string;
+  kind: AttentionKind;
+  courseId: string | null;
+  courseTitle: string | null;
+  date: string | null;                                  // missing: the Medina lesson day
+  section: string | null;                               // gap
+  number: number | null;                                // gap: the absent section number
+  ref: string | null;                                   // reported: tg:<id>
+  detail: string;
+  liveSeen: boolean | null;                             // missing: a live broadcast of the course was seen that day
+  since: string;                                        // when it became visible (ISO date or instant)
+}
+export interface AttentionReport { ref: string; kind: ReportedKind; courseId: string | null; detail: string; }

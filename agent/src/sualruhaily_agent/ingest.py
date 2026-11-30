@@ -8,7 +8,7 @@ from pathlib import Path
 import httpx
 
 from .api import ApiError, IndexedLesson, IngestIndex
-from .captions import SLOTS, Absence, Lecture, SiteLesson, Skip, TelegramLesson, parse_message
+from .captions import SLOTS, Absence, Lecture, Message, SiteLesson, Skip, TelegramLesson, parse_message
 from .site import SitePageError, parse_play_page
 from .telegram import TelegramBusy
 
@@ -23,6 +23,8 @@ MEDIA_MAX_BYTES = 95_000_000
 PERMANENT_STATUSES = {400, 409, 413, 415}
 MAX_RETRIES = 5
 LISTED_REFS = 3
+AUDIO_EXTENSIONS = (".mp3", ".m4a", ".ogg", ".oga", ".opus", ".wav", ".aac", ".amr")
+INTENDED_AUDIO_SKIPS = {"done", "kabair-audio", "lecture-audio", "khutba"}
 
 
 class PermanentFailure(Exception):
@@ -169,6 +171,7 @@ class Summary:
     failed: int = 0
     unrecognised: int = 0
     without_course: int = 0
+    report_failed: bool = False
     failed_refs: list[str] = field(default_factory=list)
     unrecognised_refs: list[str] = field(default_factory=list)
     actions: list[Action] = field(default_factory=list)
@@ -179,7 +182,7 @@ class Summary:
 
     @property
     def ok(self) -> bool:
-        return self.failed == 0 and self.unrecognised == 0
+        return self.failed == 0 and self.unrecognised == 0 and not self.report_failed
 
     def __str__(self) -> str:
         def count(n: int, word: str) -> str:
@@ -196,6 +199,8 @@ class Summary:
             text += f", unrecognised {refs(self.unrecognised_refs)}"
         if self.without_course:
             text += f", {count(self.without_course, 'cancellation')} without a course"
+        if self.report_failed:
+            text += ", attention report failed"
         return text
 
 
@@ -294,6 +299,36 @@ def _count(summary: Summary, action: Action) -> None:
             summary.unrecognised_refs.append(action.ref)
 
 
+def _caption(message: Message) -> str:
+    return next((line.strip() for line in message.text.splitlines() if line.strip()), "")[:200]
+
+
+def attention_reports(messages: list[Message], actions: list[Action], failed: dict[str, str]) -> list[dict]:
+    """Posts that need a person: every permanent failure (kept in the state, so it outlives the rescan window),
+    identity conflicts, and audio posts that became neither a lesson, a repost nor a deliberate skip."""
+    by_ref = {f"tg:{m.id}": m for m in messages}
+
+    def report(ref: str, kind: str, why: str) -> dict:
+        m = by_ref.get(ref)
+        detail = " · ".join(x for x in (why, m.file if m else "", _caption(m) if m else "") if x)
+        return {"ref": ref, "kind": kind, "courseId": None, "detail": detail[:500]}
+
+    out = {ref: report(ref, "failed", reason) for ref, reason in failed.items() if ref.startswith("tg:")}
+    for action in actions:
+        if not isinstance(action, Skip) or action.ref in out:
+            continue
+        reason = action.reason
+        if reason.startswith("identity-conflict:"):
+            out[action.ref] = report(action.ref, "conflict", reason)
+        elif reason.startswith("failed:"):
+            out[action.ref] = report(action.ref, "failed", reason.removeprefix("failed:"))
+        elif reason not in INTENDED_AUDIO_SKIPS and not reason.startswith("duplicate-of:"):
+            m = by_ref.get(action.ref)
+            if m and (m.audio or m.file.lower().endswith(AUDIO_EXTENSIONS)):
+                out[action.ref] = report(action.ref, "audio", reason)
+    return sorted(out.values(), key=lambda r: int(r["ref"].removeprefix("tg:")))
+
+
 def _load_state(state_path: Path) -> dict | None:
     try:
         state = json.loads(state_path.read_text())
@@ -390,5 +425,13 @@ def run_ingest(
         "retries": retries,
         "cancelled": sorted(cancelled, key=lambda r: int(r.removeprefix("tg:"))),
     })
+    reports = attention_reports(messages, actions, failed)
+    try:
+        api.report_attention(reports)
+    except ApiError as e:
+        if e.status in (401, 403):
+            raise
+        log.error("could not report %d post(s) needing attention: %s", len(reports), e)
+        summary.report_failed = True
     api.heartbeat(summary.ok, str(summary))
     return summary

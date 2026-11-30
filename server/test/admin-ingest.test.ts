@@ -165,17 +165,18 @@ describe('PUT /api/admin/media/lessons/:courseId/:file', () => {
 
 describe('ingest heartbeat', () => {
   beforeEach(async () => {
-    await env.DB.exec("DELETE FROM settings WHERE key = 'heartbeat_ingest'");
+    await env.DB.exec("DELETE FROM settings WHERE key LIKE 'heartbeat_%'");
   });
 
   it('is null before the first beat', async () => {
-    expect(await (await call('GET', '/api/admin/heartbeats')).json()).toEqual({ ingest: null });
+    expect(await (await call('GET', '/api/admin/heartbeats')).json()).toEqual({ ingest: null, alerts: null });
   });
 
   it('round-trips a beat stamped with the current time', async () => {
     expect((await call('PUT', '/api/admin/heartbeat/ingest', { ok: false, summary: 'tdl busy' })).status).toBe(204);
     expect(await (await call('GET', '/api/admin/heartbeats')).json()).toEqual({
       ingest: { at: '2026-11-15T09:00:00.000Z', ok: false, summary: 'tdl busy' },
+      alerts: null,
     });
   });
 
