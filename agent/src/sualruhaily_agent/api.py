@@ -141,5 +141,21 @@ class Api:
     def slot_cancellation(self, body: dict) -> dict:
         return self._json(self._request("POST", "/api/admin/slot-cancellations", json=body), "POST slot-cancellations")
 
-    def heartbeat(self, ok: bool, summary: str) -> None:
-        self._request("PUT", "/api/admin/heartbeat/ingest", json={"ok": ok, "summary": summary})
+    def heartbeat(self, ok: bool, summary: str, name: str = "ingest") -> None:
+        self._request("PUT", f"/api/admin/heartbeat/{name}", json={"ok": ok, "summary": summary})
+
+    def report_attention(self, reports: list[dict]) -> None:
+        self._request("PUT", "/api/admin/attention", json={"reports": reports})
+
+    def attention(self) -> list[dict]:
+        body = self._request("GET", "/api/admin/attention")
+        try:
+            items = body.json()
+        except ValueError as e:
+            raise ApiError(f"attention returned a malformed body: {e}") from e
+        if not isinstance(items, list) or not all(isinstance(i, dict) and isinstance(i.get("key"), str) for i in items):
+            raise ApiError("attention returned a malformed body")
+        return items
+
+    def heartbeats(self) -> dict:
+        return self._json(self._request("GET", "/api/admin/heartbeats"), "GET heartbeats")
