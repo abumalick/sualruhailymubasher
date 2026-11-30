@@ -52,6 +52,9 @@ button.ghost{background:transparent;color:var(--brown);border:1px solid var(--br
   <div id="courses"></div>
 
   <div class="msg" id="ingest-status"></div>
+  <div class="msg" id="alerts-status"></div>
+  <h2>يحتاج انتباهاً</h2>
+  <div id="attention"></div>
   <h2>الاستثناءات</h2>
   <div id="exceptions"></div>
   <form id="exc-form" class="card">
@@ -365,14 +368,59 @@ button.ghost{background:transparent;color:var(--brown);border:1px solid var(--br
 
   var ingestAlarming = ${String(ingestAlarming)};
 
+  function beatLine(id, beat, label, empty) {
+    var box = $(id);
+    if (!beat) { box.className = 'msg'; box.textContent = empty; return; }
+    box.className = ingestAlarming(beat, Date.now()) ? 'msg err' : 'msg ok';
+    box.textContent = label + new Date(beat.at).toLocaleString('ar') + ' — ' + beat.summary;
+  }
+
   function loadIngestStatus() {
     return api('/api/admin/heartbeats').then(function (r) {
-      var box = $('ingest-status');
-      var beat = r.ingest;
-      if (!beat) { box.className = 'msg'; box.textContent = 'لم تُقرأ القناة بعد'; return; }
-      box.className = ingestAlarming(beat, Date.now()) ? 'msg err' : 'msg ok';
-      box.textContent = 'آخر قراءة لقناة التلغرام: ' + new Date(beat.at).toLocaleString('ar') + ' — ' + beat.summary;
+      beatLine('ingest-status', r.ingest, 'آخر قراءة لقناة التلغرام: ', 'لم تُقرأ القناة بعد');
+      beatLine('alerts-status', r.alerts, 'آخر إرسال للتنبيهات: ', 'لم تُرسل التنبيهات بعد');
     }).catch(function (e) { if (e.message !== 'unauthorized') say('ingest-status', errText(e), false); });
+  }
+
+  var ATTENTION = {
+    missing: ['درس بلا تسجيل', 'أضف التسجيل يدوياً، أو سجّل إلغاءً أو توقفاً لذلك اليوم'],
+    gap: ['رقم ناقص في التسلسل', 'أضف الدرس الناقص يدوياً، أو تجاهله إن لم يُعقد'],
+    audio: ['مقطع صوتي لم يُصنَّف', 'افتح المنشور في القناة وأضف الدرس يدوياً'],
+    failed: ['فشل التنزيل أو الرفع', 'أضف الدرس يدوياً من المنشور'],
+    conflict: ['تعارض في رقم الدرس', 'تحقق من المنشور وأضف الدرس يدوياً']
+  };
+
+  function attentionText(x) {
+    var parts = [x.courseTitle || 'دورة غير معروفة'];
+    if (x.date) parts.push(x.date + (x.liveSeen ? ' · رُصد بث مباشر' : ' · لم يُرصد بث مباشر'));
+    if (x.number !== null) parts.push((x.section ? x.section + ' ' : '') + 'رقم ' + x.number);
+    if (x.ref) parts.push(x.ref);
+    if (x.detail) parts.push(x.detail);
+    return parts.join(' · ');
+  }
+
+  function loadAttention() {
+    return api('/api/admin/attention').then(function (list) {
+      var box = $('attention');
+      box.textContent = '';
+      if (!list.length) box.appendChild(el('p', { className: 'muted', text: 'لا شيء يحتاج انتباهاً' }));
+      list.forEach(function (x) {
+        var kind = ATTENTION[x.kind] || [x.kind, ''];
+        var dismiss = el('button', { className: 'ghost', text: 'تجاهل' });
+        dismiss.style.marginTop = '0';
+        dismiss.onclick = function () {
+          api('/api/admin/attention/dismiss', 'POST', { key: x.key }).then(loadAttention, function (e) { say('load-msg', errText(e), false); });
+        };
+        box.appendChild(el('div', { className: 'card row' }, [
+          el('div', {}, [
+            el('strong', { text: kind[0] }),
+            document.createTextNode(' · ' + attentionText(x)),
+            el('div', { className: 'muted', text: kind[1] })
+          ]),
+          dismiss
+        ]));
+      });
+    }).catch(function (e) { if (e.message !== 'unauthorized') say('load-msg', errText(e), false); });
   }
 
   function start() {
@@ -381,7 +429,7 @@ button.ghost{background:transparent;color:var(--brown);border:1px solid var(--br
     $('logout').hidden = false;
     $('load-msg').textContent = '';
     reloadCourses().then(function () {
-      return Promise.all([loadExceptions(), loadMode(), loadIngestStatus()]);
+      return Promise.all([loadExceptions(), loadMode(), loadIngestStatus(), loadAttention()]);
     }).catch(loadFailed);
   }
 
