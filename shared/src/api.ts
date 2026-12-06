@@ -59,8 +59,8 @@ export interface IngestIndex {
   exceptionRefs: string[];
 }
 export interface LessonUpsertResult { number: number; created: boolean; dateFlag: boolean; pushed: boolean; }
-export type AttentionKind = 'missing' | 'gap' | 'audio' | 'failed' | 'conflict';
-export type ReportedKind = Extract<AttentionKind, 'audio' | 'failed' | 'conflict'>;
+export type AttentionKind = 'missing' | 'gap' | 'audio' | 'failed' | 'conflict' | 'notice';
+export type ReportedKind = Extract<AttentionKind, 'audio' | 'failed' | 'conflict' | 'notice'>;
 export interface AttentionItem {
   key: string;
   kind: AttentionKind;
