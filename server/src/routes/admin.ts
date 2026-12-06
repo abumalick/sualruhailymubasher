@@ -98,7 +98,8 @@ function parseLessonInput(b: unknown): LessonInput | null {
     (b.recordingUrl === null || isString(b.recordingUrl)) &&
     isString(b.sourceRef) &&
     b.sourceRef !== '' &&
-    (b.notify === undefined || typeof b.notify === 'boolean');
+    (b.notify === undefined || typeof b.notify === 'boolean') &&
+    (b.createOnly === undefined || typeof b.createOnly === 'boolean');
   return ok ? (b as unknown as LessonInput) : null;
 }
 

@@ -82,6 +82,26 @@ button.ghost{background:transparent;color:var(--brown);border:1px solid var(--br
 
   <h2>آخر الدروس</h2>
   <div id="lessons"></div>
+  <form id="add-form" class="card">
+    <h3>إضافة درس يدوياً</h3>
+    <label for="add-course">الدورة</label>
+    <select id="add-course" required></select>
+    <div class="grid">
+      <div><label for="add-section">الكتاب (اختياري)</label><input id="add-section" type="text" placeholder="كتاب الشهادات"></div>
+      <div><label for="add-number">رقم الدرس في الكتاب</label><input id="add-number" type="number" min="1" required></div>
+    </div>
+    <label for="add-date">التاريخ الهجري</label>
+    <input id="add-date" type="text" dir="ltr" placeholder="1448/6/9" required>
+    <label for="add-start">بداية الدرس</label>
+    <input id="add-start" type="text" placeholder="قوله: ...">
+    <label for="add-file">التسجيل (mp3 أو m4a)</label>
+    <input id="add-file" type="file" accept=".mp3,.m4a,audio/mpeg,audio/mp4" required>
+    <label for="add-ref">رقم المنشور في القناة (اختياري، مثل tg:1200)</label>
+    <input id="add-ref" type="text" dir="ltr" placeholder="tg:1200">
+    <label><input id="add-notify" type="checkbox"> إرسال تنبيه للمستمعين</label>
+    <button type="submit">رفع وإضافة</button>
+    <div class="msg" id="add-msg"></div>
+  </form>
 
   <h2>البث المباشر</h2>
   <div class="card">
@@ -233,6 +253,9 @@ button.ghost{background:transparent;color:var(--brown);border:1px solid var(--br
     box.textContent = '';
     courses.forEach(function (c) { box.appendChild(courseCard(c, false)); });
     box.appendChild(courseCard({ id: '', title: '', slot: 'fajr', place: '', weekdays: [], offsetMin: 25, seriesId: 0, pdfUrls: [], edition: null, pageOffsets: [], active: true }, true));
+    var add = $('add-course');
+    add.textContent = '';
+    courses.forEach(function (c) { add.appendChild(el('option', { value: c.id, text: c.title })); });
     var sel = $('exc-course');
     sel.textContent = '';
     sel.appendChild(el('option', { value: '', text: 'كل الدورات' }));
@@ -470,6 +493,65 @@ button.ghost{background:transparent;color:var(--brown);border:1px solid var(--br
       $('exc-note').value = '';
       return loadExceptions();
     }, function (e) { say('exc-msg', errText(e), false); });
+  };
+
+  var AUDIO_TYPES = { mp3: 'audio/mpeg', m4a: 'audio/mp4' };
+  function uploadMedia(courseId, file, id) {
+    var ext = file.name.split('.').pop().toLowerCase();
+    if (!AUDIO_TYPES[ext]) return Promise.reject(new Error('الملف يجب أن يكون mp3 أو m4a'));
+    return fetch('/api/admin/media/lessons/' + courseId + '/' + id + '.' + ext, {
+      method: 'PUT',
+      headers: { Authorization: 'Bearer ' + getToken(), 'Content-Type': AUDIO_TYPES[ext] },
+      body: file
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (j) {
+        if (!res.ok) throw new Error(j.error || ('خطأ ' + res.status));
+        return j.url;
+      });
+    });
+  }
+
+  // Mirrors normalizeHijri on the server, so a bad date is caught before a long upload.
+  function validHijri(raw) {
+    var parts = raw.replace(/[٠-٩]/g, function (d) { return String(d.charCodeAt(0) - 0x660); }).split(/\s*[\/-]\s*/);
+    if (parts.length !== 3 || !parts.every(function (p) { return /^[0-9]+$/.test(p); })) return false;
+    var dmy = parts[0].length === 4 ? [parts[2], parts[1], parts[0]] : parts;
+    return dmy[2].length === 4 && +dmy[0] >= 1 && +dmy[0] <= 30 && +dmy[1] >= 1 && +dmy[1] <= 12;
+  }
+
+  var uploaded = null;   // kept so a retry after a refused create does not upload the same file again
+  $('add-form').onsubmit = function (ev) {
+    ev.preventDefault();
+    var courseId = $('add-course').value;
+    var file = $('add-file').files[0];
+    var ref = $('add-ref').value.trim();
+    if (ref && !/^tg:[0-9]+$/.test(ref)) { say('add-msg', 'رقم المنشور يكتب هكذا: tg:1200', false); return; }
+    if (!validHijri($('add-date').value.trim())) { say('add-msg', 'التاريخ الهجري يكتب هكذا: 1448/6/9', false); return; }
+    var fileKey = [courseId, file.name, file.size, file.lastModified].join('|');
+    var reuse = uploaded && uploaded.fileKey === fileKey ? uploaded : null;
+    var id = reuse ? reuse.id : String(Date.now());
+    var button = $('add-form').querySelector('button');
+    button.disabled = true;
+    say('add-msg', reuse ? 'التسجيل مرفوع، جارٍ إضافة الدرس…' : 'جارٍ رفع التسجيل…', true);
+    (reuse ? Promise.resolve(reuse.url) : uploadMedia(courseId, file, id)).then(function (url) {
+      uploaded = { fileKey: fileKey, id: id, url: url };
+      return api('/api/admin/lessons', 'POST', {
+        courseId: courseId,
+        section: $('add-section').value.trim(),
+        sectionNumber: Number($('add-number').value),
+        hijriDate: $('add-date').value.trim(),
+        startPoint: $('add-start').value.trim(),
+        recordingUrl: url,
+        sourceRef: ref || 'manual:' + id,
+        notify: $('add-notify').checked,
+        createOnly: true
+      });
+    }).then(function (r) {
+      uploaded = null;
+      say('add-msg', 'تمت إضافة الدرس رقم ' + r.number + (r.dateFlag ? ' · ⚠ تاريخ غير مطابق لأيام الدرس' : ''), true);
+      $('add-form').reset();
+      return Promise.all([loadLessons(), loadAttention()]);
+    }).catch(function (e) { say('add-msg', errText(e), false); }).then(function () { button.disabled = false; });
   };
 
   $('live-save').onclick = function () {
