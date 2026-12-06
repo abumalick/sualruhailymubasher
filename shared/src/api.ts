@@ -47,6 +47,7 @@ export interface LessonInput {
   hijriDate: string;                                    // as written in the caption, e.g. "٢٧/ ٥/ ١٤٤٨" or "1448/5/20"
   startPoint: string; recordingUrl: string | null; sourceRef: string;
   notify?: boolean;                                     // false: never push this recording; absent = true
+  createOnly?: boolean;                                 // true: refuse (409) when the identity or the ref already has a lesson
 }
 export interface SlotCancellationInput {
   sourceRef: string; slot: Slot; note: string;

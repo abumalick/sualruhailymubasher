@@ -293,6 +293,12 @@ export async function upsertLesson(db: D1Database, input: LessonInput): Promise<
     .prepare('SELECT course_id, number, recording_url FROM lessons WHERE source_ref = ?')
     .bind(input.sourceRef)
     .first<{ course_id: string; number: number; recording_url: string | null }>();
+  if (input.createOnly && byIdentity) {
+    throw new SourceRefConflict(`${input.section || 'lesson'} ${input.sectionNumber} already exists as lesson ${byIdentity.number}`);
+  }
+  if (input.createOnly && byRef) {
+    throw new SourceRefConflict(`source_ref ${input.sourceRef} already belongs to lesson ${byRef.number} of course ${byRef.course_id}`);
+  }
   if (byRef && byRef.course_id !== input.courseId) {
     throw new SourceRefConflict(`source_ref ${input.sourceRef} belongs to lesson ${byRef.number} of course ${byRef.course_id}`);
   }

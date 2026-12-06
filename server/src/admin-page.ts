@@ -510,17 +510,30 @@ button.ghost{background:transparent;color:var(--brown);border:1px solid var(--br
     });
   }
 
+  // Mirrors normalizeHijri on the server, so a bad date is caught before a long upload.
+  function validHijri(raw) {
+    var parts = raw.replace(/[٠-٩]/g, function (d) { return String(d.charCodeAt(0) - 0x660); }).split(/\s*[\/-]\s*/);
+    if (parts.length !== 3 || !parts.every(function (p) { return /^[0-9]+$/.test(p); })) return false;
+    var dmy = parts[0].length === 4 ? [parts[2], parts[1], parts[0]] : parts;
+    return dmy[2].length === 4 && +dmy[0] >= 1 && +dmy[0] <= 30 && +dmy[1] >= 1 && +dmy[1] <= 12;
+  }
+
+  var uploaded = null;   // kept so a retry after a refused create does not upload the same file again
   $('add-form').onsubmit = function (ev) {
     ev.preventDefault();
     var courseId = $('add-course').value;
     var file = $('add-file').files[0];
     var ref = $('add-ref').value.trim();
     if (ref && !/^tg:[0-9]+$/.test(ref)) { say('add-msg', 'رقم المنشور يكتب هكذا: tg:1200', false); return; }
-    var id = String(Date.now());
+    if (!validHijri($('add-date').value.trim())) { say('add-msg', 'التاريخ الهجري يكتب هكذا: 1448/6/9', false); return; }
+    var fileKey = [courseId, file.name, file.size, file.lastModified].join('|');
+    var reuse = uploaded && uploaded.fileKey === fileKey ? uploaded : null;
+    var id = reuse ? reuse.id : String(Date.now());
     var button = $('add-form').querySelector('button');
     button.disabled = true;
-    say('add-msg', 'جارٍ رفع التسجيل…', true);
-    uploadMedia(courseId, file, id).then(function (url) {
+    say('add-msg', reuse ? 'التسجيل مرفوع، جارٍ إضافة الدرس…' : 'جارٍ رفع التسجيل…', true);
+    (reuse ? Promise.resolve(reuse.url) : uploadMedia(courseId, file, id)).then(function (url) {
+      uploaded = { fileKey: fileKey, id: id, url: url };
       return api('/api/admin/lessons', 'POST', {
         courseId: courseId,
         section: $('add-section').value.trim(),
@@ -529,9 +542,11 @@ button.ghost{background:transparent;color:var(--brown);border:1px solid var(--br
         startPoint: $('add-start').value.trim(),
         recordingUrl: url,
         sourceRef: ref || 'manual:' + id,
-        notify: $('add-notify').checked
+        notify: $('add-notify').checked,
+        createOnly: true
       });
     }).then(function (r) {
+      uploaded = null;
       say('add-msg', 'تمت إضافة الدرس رقم ' + r.number + (r.dateFlag ? ' · ⚠ تاريخ غير مطابق لأيام الدرس' : ''), true);
       $('add-form').reset();
       return Promise.all([loadLessons(), loadAttention()]);

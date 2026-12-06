@@ -106,6 +106,15 @@ describe('GET /api/admin/attention', () => {
     expect(keys).not.toContain('missing:targhib:2026-11-18');
   });
 
+  it('refuses a manual add that would overwrite an existing lesson, by number or by ref', async () => {
+    const body = { courseId: 'dalil-talib', section: 'كتاب الشهادات', sectionNumber: 2, hijriDate: '1448/6/9', startPoint: '',
+      recordingUrl: 'https://media.test/new.mp3', sourceRef: 'manual:1', notify: false, createOnly: true };
+    expect((await call('POST', '/api/admin/lessons', body)).status).toBe(409);
+    expect((await call('POST', '/api/admin/lessons', { ...body, sectionNumber: 3, sourceRef: 'tg:1113' })).status).toBe(409);
+    const kept = await env.DB.prepare('SELECT hijri_date, recording_url, source_ref, section_number FROM lessons WHERE source_ref = ?').bind('tg:1113').first();
+    expect(kept).toEqual({ hijri_date: '04-06-1448', recording_url: 'https://media/x.mp3', source_ref: 'tg:1113', section_number: 2 });
+  });
+
   it('lists numbering gaps per section', async () => {
     await lesson('kabair', 48, '01-05-1448', null);
     await lesson('kabair', 51, '22-05-1448', null);
