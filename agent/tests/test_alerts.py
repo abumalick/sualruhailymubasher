@@ -126,3 +126,9 @@ def test_a_malformed_heartbeat_reports_the_failure(monkeypatch, tmp_path):
     seen = []
     assert cli.main(["alerts"], transport=server(seen, beats={"ingest": {"ok": True}})) == 1
     assert beats_sent(seen) == [{"ok": False, "summary": "failed: KeyError"}]
+
+
+def test_a_pause_notice_says_to_record_it_in_the_schedule():
+    notice = {**AUDIO, "key": "tg:1135", "kind": "notice", "ref": "tg:1135", "detail": "تتوقف دروس شيخنا … يوم الثلاثاء ٦ / ٧ / ١٤٤٨"}
+    text = decide([notice], CALM_NIGHT, {}, NIGHT, ADMIN).text
+    assert "• pause or restart notice, record it in the schedule: tg:1135 — تتوقف دروس شيخنا … يوم الثلاثاء ٦ / ٧ / ١٤٤٨" in text

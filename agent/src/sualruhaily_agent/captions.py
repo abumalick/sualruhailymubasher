@@ -43,6 +43,7 @@ OLD_FORMAT_SECTION = re.compile(r"🔴\s*\[\s*(كتاب[^\]]*?)\s*\]")
 OLD_FORMAT_START = re.compile(r"\(-\s*من\s+قوله:\s*(.*?)\s*\[\s*(\d+)\s*\]\s*\)", re.DOTALL)
 LESSON_NUMBER = re.compile(r"\[\s*(\d+)\s*\]")
 PLAY_URL = re.compile(r"https://sualruhaily\.com/play/\d+")
+SCHEDULE_NOTICE = re.compile(r"توقف|ستأنف|استئناف")
 
 
 @dataclass(frozen=True)
@@ -242,4 +243,6 @@ def parse_message(m: Message) -> TelegramLesson | SiteLesson | Absence | Lecture
         return _majlis(m, text, m.text)
     if is_audio:
         return _audio(m, text, ext.lstrip("."))
+    if SCHEDULE_NOTICE.search(text) and not m.audio:
+        return Skip(ref, "schedule-notice")
     return Skip(ref, "no-lesson")
