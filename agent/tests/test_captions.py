@@ -264,3 +264,36 @@ def test_absence_naming_two_slots_without_repeating_the_word_lesson_is_unrecogni
 def test_lecture_post_without_a_time_line_is_unrecognised():
     text = "💡#دعوة\n📌لحضور #محاضرة\n📘 عنوان\n🗓 الأحد: 12 رجب ١٤٤٩ هـ"
     assert parse_message(Message(13, 0, "", text)) == Skip("tg:13", "unrecognised")
+
+
+PAUSE_NOTICE = Message(  # channel post 1135, verbatim
+    1135, 1795194632, "",
+    "تتوقف دروس شيخنا حفظه الله لانشغال الطلاب بالاختبارات 📚 \n\nوتستأنف الدروس إن شاء الله \n                  يوم الثلاثاء   ٦ / ٧ / ١٤٤٨",
+)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        PAUSE_NOTICE.text,
+        "تستأنف دروس الشيخ بإذن الله يوم الثلاثاء ٦/ ٧/ ١٤٤٨",
+        "يُستأنف درس الفجر يوم السبت",
+        "تنبيه: توقف الدروس هذا الأسبوع",
+    ],
+)
+def test_pause_and_restart_notices_are_schedule_notices(text):
+    assert parse_message(Message(1135, 0, "", text)) == Skip("tg:1135", "schedule-notice")
+
+
+def test_an_apology_stays_an_absence_and_a_live_start_stays_skipped():
+    assert isinstance(parse_message(Message(7, 0, "", "يعتذر شيخنا عن درس العصر اليوم، ويتوقف الدرس")), Absence)
+    assert parse_message(Message(8, 0, "", "🔴 بدأ البث المباشر: درس العصر")) == Skip("tg:8", "live-start")
+
+
+def test_an_audio_post_mentioning_a_pause_is_still_parsed_as_audio():
+    m = Message(9, 0, "lesson.mp3", "تتوقف الدروس بعد هذا الدرس")
+    assert parse_message(m).reason != "schedule-notice"
+
+
+def test_an_unnamed_voice_note_mentioning_a_pause_is_not_a_notice():
+    assert parse_message(Message(10, 0, "", "يستأنف الدرس", True)).reason != "schedule-notice"

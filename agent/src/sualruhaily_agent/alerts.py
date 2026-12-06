@@ -39,7 +39,7 @@ def describe(item: dict) -> str:
     if kind == "gap":
         section = f" in {item['section']}" if item.get("section") else ""
         return f"lesson number {item['number']}{section} is missing"
-    label = {"audio": "audio post not classified", "failed": "download or upload failed", "conflict": "lesson number clash"}
+    label = {"audio": "audio post not classified", "failed": "download or upload failed", "conflict": "lesson number clash", "notice": "pause or restart notice, record it in the schedule"}
     return f"{label.get(kind, kind)}: {ref}" + (f" — {detail}" if detail else "")
 
 

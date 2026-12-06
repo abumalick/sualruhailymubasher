@@ -305,7 +305,8 @@ def _caption(message: Message) -> str:
 
 def attention_reports(messages: list[Message], actions: list[Action], failed: dict[str, str]) -> list[dict]:
     """Posts that need a person: every permanent failure (kept in the state, so it outlives the rescan window),
-    identity conflicts, and audio posts that became neither a lesson, a repost nor a deliberate skip."""
+    identity conflicts, pause or restart notices (the schedule needs a person), and audio posts that became neither
+    a lesson, a repost nor a deliberate skip."""
     by_ref = {f"tg:{m.id}": m for m in messages}
 
     def report(ref: str, kind: str, why: str) -> dict:
@@ -318,7 +319,11 @@ def attention_reports(messages: list[Message], actions: list[Action], failed: di
         if not isinstance(action, Skip) or action.ref in out:
             continue
         reason = action.reason
-        if reason.startswith("identity-conflict:"):
+        if reason == "schedule-notice":
+            m = by_ref.get(action.ref)
+            detail = " ".join(m.text.split()) if m else ""
+            out[action.ref] = {"ref": action.ref, "kind": "notice", "courseId": None, "detail": detail[:500]}
+        elif reason.startswith("identity-conflict:"):
             out[action.ref] = report(action.ref, "conflict", reason)
         elif reason.startswith("failed:"):
             out[action.ref] = report(action.ref, "failed", reason.removeprefix("failed:"))

@@ -554,3 +554,15 @@ def test_attention_reports_a_voice_note_without_a_file_name():
     voice = Message(1250, 1794737704, "", "", True)
     actions = plan([parse_message(voice)], IngestIndex(lessons=[], exception_refs=[]))
     assert [(r["ref"], r["kind"]) for r in attention_reports([voice], actions, {})] == [("tg:1250", "audio")]
+
+
+def test_attention_reports_a_pause_notice_with_its_whole_text():
+    notice = Message(
+        1135, 1795194632, "",
+        "تتوقف دروس شيخنا حفظه الله لانشغال الطلاب بالاختبارات 📚 \n\nوتستأنف الدروس إن شاء الله \n                  يوم الثلاثاء   ٦ / ٧ / ١٤٤٨",
+    )
+    actions = plan([parse_message(notice)], IngestIndex(lessons=[], exception_refs=[]))
+    assert attention_reports([notice], actions, {}) == [{
+        "ref": "tg:1135", "kind": "notice", "courseId": None,
+        "detail": "تتوقف دروس شيخنا حفظه الله لانشغال الطلاب بالاختبارات 📚 وتستأنف الدروس إن شاء الله يوم الثلاثاء ٦ / ٧ / ١٤٤٨",
+    }]
