@@ -83,7 +83,7 @@ _wh_ppid() {
 # _wh_cwd <pid> -> its working directory ("(deleted)" suffix dropped)
 _wh_cwd() {
   local cwd
-  if [ -d /proc/1 ]; then
+  if [ -d /proc/self ]; then
     cwd="$(readlink "/proc/$1/cwd" 2>/dev/null)" || return 0
     printf '%s' "${cwd% (deleted)}"
   elif command -v lsof >/dev/null 2>&1; then
@@ -126,7 +126,7 @@ _wh_related() {
 # _wh_pid_cwds -> "<pid> <cwd>" for every visible process.
 _wh_pid_cwds() {
   local entry cwd
-  if [ -d /proc/1 ]; then
+  if [ -d /proc/self ]; then
     for entry in /proc/[0-9]*; do
       cwd="$(readlink "$entry/cwd" 2>/dev/null)" || continue
       # A removed directory is reported as "<path> (deleted)": still a match.
@@ -179,7 +179,7 @@ wh_stop_procs_in() {
   if [ -z "$dir" ] || _wh_is_wt_root "$dir"; then
     echo "refusing to stop processes in '$dir': not a single worktree" >&2; return 1
   fi
-  if [ ! -d /proc/1 ] && ! command -v lsof >/dev/null 2>&1; then
+  if [ ! -d /proc/self ] && ! command -v lsof >/dev/null 2>&1; then
     echo "note: cannot list processes here (no /proc, no lsof); stop servers in $dir yourself" >&2
     return 0
   fi
