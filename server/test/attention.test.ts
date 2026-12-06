@@ -100,6 +100,13 @@ describe('GET /api/admin/attention', () => {
     expect((await list()).find((i) => i.key === 'tg:1200')).toBeUndefined();
   });
 
+  it('lists a pause or restart notice the ingest reported', async () => {
+    const detail = 'تتوقف دروس شيخنا حفظه الله لانشغال الطلاب بالاختبارات 📚 وتستأنف الدروس إن شاء الله يوم الثلاثاء ٦ / ٧ / ١٤٤٨';
+    const res = await call('PUT', '/api/admin/attention', { reports: [{ ref: 'tg:1135', kind: 'notice', courseId: null, detail }] });
+    expect(res.status).toBe(204);
+    expect((await list()).find((i) => i.key === 'tg:1135')).toMatchObject({ kind: 'notice', ref: 'tg:1135', detail });
+  });
+
   it('keeps the first-seen time when a post is reported again', async () => {
     await env.DB.prepare(`INSERT INTO attention (key, kind, detail, first_seen) VALUES ('tg:1201', 'failed', 'a', '2026-11-20T00:00:00Z')`).run();
     await call('PUT', '/api/admin/attention', { reports: [{ ref: 'tg:1201', kind: 'failed', courseId: 'kabair', detail: 'too-large' }] });

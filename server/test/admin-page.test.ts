@@ -50,7 +50,7 @@ describe('GET /admin ingest heartbeat', () => {
 describe('GET /admin attention list', () => {
   it('lists what needs attention with a dismiss action and shows the alerts heartbeat', async () => {
     const html = await (await exports.default.fetch('http://example.com/admin')).text();
-    for (const text of ['/api/admin/attention', '/api/admin/attention/dismiss', 'يحتاج انتباهاً', 'تجاهل', 'درس بلا تسجيل', 'مقطع صوتي لم يُصنَّف', 'id="alerts-status"', 'آخر إرسال للتنبيهات']) {
+    for (const text of ['/api/admin/attention', '/api/admin/attention/dismiss', 'يحتاج انتباهاً', 'تجاهل', 'درس بلا تسجيل', 'مقطع صوتي لم يُصنَّف', 'إعلان توقف أو استئناف', 'id="alerts-status"', 'آخر إرسال للتنبيهات']) {
       expect(html).toContain(text);
     }
   });

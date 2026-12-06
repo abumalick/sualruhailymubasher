@@ -276,7 +276,7 @@ adminRoutes.get('/api/admin/heartbeats', async (c) => {
 });
 
 const REF = /^tg:\d+$/;
-const REPORTED = ['audio', 'failed', 'conflict'];
+const REPORTED = ['audio', 'failed', 'conflict', 'notice'];
 
 const parseReport = (v: unknown): AttentionReport | null =>
   isObject(v) && isString(v.ref) && REF.test(v.ref) && isString(v.kind) && REPORTED.includes(v.kind) &&

@@ -553,7 +553,7 @@ export async function pendingTranscriptions(db: D1Database): Promise<PendingTran
   }));
 }
 
-const REPORTED_KINDS: ReportedKind[] = ['audio', 'failed', 'conflict'];
+const REPORTED_KINDS: ReportedKind[] = ['audio', 'failed', 'conflict', 'notice'];
 
 export async function attentionItems(db: D1Database, now: Date): Promise<AttentionItem[]> {
   const today = medinaDate(now);
