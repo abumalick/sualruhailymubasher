@@ -85,6 +85,27 @@ describe('GET /api/admin/attention', () => {
     expect(keys).toContain('missing:dalil-talib:2026-11-20');
   });
 
+  it('lets a lesson added by hand in /admin clear its missing day', async () => {
+    // The body the /admin form sends: a manual source ref and the Hijri date as typed.
+    const res = await call('POST', '/api/admin/lessons', {
+      courseId: 'dalil-talib', section: 'كتاب الشهادات', sectionNumber: 3, hijriDate: '1448/6/9', startPoint: '',
+      recordingUrl: 'https://media.test/lessons/dalil-talib/1764950400000.mp3', sourceRef: 'manual:1764950400000', notify: false,
+    });
+    expect(res.status).toBe(200);
+    expect((await list()).map((i) => i.key)).not.toContain('missing:dalil-talib:2026-11-19');
+  });
+
+  it('lets a lesson added by hand with the post ref clear the reported post', async () => {
+    await call('PUT', '/api/admin/attention', { reports: [{ ref: 'tg:1200', kind: 'audio', courseId: null, detail: '' }] });
+    await call('POST', '/api/admin/lessons', {
+      courseId: 'targhib', section: 'كتاب الصدقات', sectionNumber: 14, hijriDate: '1448/6/8', startPoint: '',
+      recordingUrl: 'https://media.test/lessons/targhib/1.mp3', sourceRef: 'tg:1200', notify: false,
+    });
+    const keys = (await list()).map((i) => i.key);
+    expect(keys).not.toContain('tg:1200');
+    expect(keys).not.toContain('missing:targhib:2026-11-18');
+  });
+
   it('lists numbering gaps per section', async () => {
     await lesson('kabair', 48, '01-05-1448', null);
     await lesson('kabair', 51, '22-05-1448', null);

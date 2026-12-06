@@ -47,6 +47,16 @@ describe('GET /admin ingest heartbeat', () => {
   });
 });
 
+describe('GET /admin manual lesson form', () => {
+  it('uploads the recording, then creates the lesson with a manual or post ref', async () => {
+    const html = await (await exports.default.fetch('http://example.com/admin')).text();
+    for (const text of ['id="add-form"', 'إضافة درس يدوياً', 'id="add-file"', "'/api/admin/media/lessons/'", "'/api/admin/lessons', 'POST'",
+      "'manual:' + id", '/^tg:[0-9]+$/', "mp3: 'audio/mpeg', m4a: 'audio/mp4'", 'notify: $(\'add-notify\').checked']) {
+      expect(html).toContain(text);
+    }
+  });
+});
+
 describe('GET /admin attention list', () => {
   it('lists what needs attention with a dismiss action and shows the alerts heartbeat', async () => {
     const html = await (await exports.default.fetch('http://example.com/admin')).text();
